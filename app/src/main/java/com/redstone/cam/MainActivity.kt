@@ -88,6 +88,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var lblShutter: TextView
     private lateinit var shutterBtn: View
     private lateinit var settingsBtn: Button
+    private lateinit var updateBtn: Button
+    private lateinit var updater: UpdateChecker
 
     // ---------- Cámara ----------
     private val cameraManager by lazy { getSystemService(CAMERA_SERVICE) as CameraManager }
@@ -177,6 +179,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         setupUi()
+        updater = UpdateChecker(this) { msg -> setStatus(msg) }
+        updateBtn.text = "Buscar actualización (tienes ${BuildConfig.VERSION_NAME})"
+        updateBtn.setOnClickListener { updater.check(false) }
+        updater.check(true)
         if (!superResolver.available) {
             swAi.isChecked = false
             swAi.isEnabled = false
@@ -277,6 +283,7 @@ class MainActivity : AppCompatActivity() {
         lblShutter = findViewById(R.id.lblShutter)
         shutterBtn = findViewById(R.id.shutter)
         settingsBtn = findViewById(R.id.settingsBtn)
+        updateBtn = findViewById(R.id.updateBtn)
     }
 
     @SuppressLint("ClickableViewAccessibility")

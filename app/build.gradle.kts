@@ -11,8 +11,8 @@ android {
         applicationId = "com.redstone.cam"
         minSdk = 30
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
+        versionName = "2.2." + ((project.findProperty("buildNumber") as String?) ?: "0")
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -36,6 +36,10 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("redstone")
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

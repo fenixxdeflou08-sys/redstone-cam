@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,9 +38,22 @@ jobs:
           ls -la app/src/main/assets
 
       - name: Compilar
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          echo "BUILD_NUMBER=$((100 + ${{ github.run_number }}))" >> $GITHUB_ENV
+          gradle assembleDebug --no-daemon --stacktrace -PbuildNumber=$((100 + ${{ github.run_number }}))
 
       - uses: actions/upload-artifact@v4
         with:
           name: REDSTONE-Cam-APK
           path: app/build/outputs/apk/debug/*.apk
+
+      # Publica la APK como "Release": la app la encuentra con el botón de actualizar.
+      - name: Publicar versión
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk RedstoneCam-${BUILD_NUMBER}.apk
+          gh release create "build-${BUILD_NUMBER}" RedstoneCam-${BUILD_NUMBER}.apk \
+            --title "REDSTONE Cam 2.2.${BUILD_NUMBER}" --notes "$MSG" --latest

@@ -101,6 +101,13 @@
                     style="@style/RsSwitch"
                     android:text="Modo Pro (ISO / obturador)" />
 
+                <Button
+                    android:id="@+id/updateBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Buscar actualización"
+                    android:textAllCaps="false" />
+
                 <LinearLayout
                     android:id="@+id/rowFrames"
                     style="@style/RsRow">
