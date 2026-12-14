@@ -37,6 +37,12 @@ jobs:
           fi
           ls -la app/src/main/assets
 
+      - name: Descargar modelo de reconocimiento (personas, animales, objetos)
+        run: |
+          curl -fL --retry 3 -o app/src/main/assets/efficientdet_lite0.tflite \
+            "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/latest/efficientdet_lite0.tflite"
+          ls -la app/src/main/assets
+
       - name: Compilar
         run: |
           echo "BUILD_NUMBER=$((100 + ${{ github.run_number }}))" >> $GITHUB_ENV
@@ -56,4 +62,4 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk RedstoneCam-${BUILD_NUMBER}.apk
           gh release create "build-${BUILD_NUMBER}" RedstoneCam-${BUILD_NUMBER}.apk \
-            --title "REDSTONE Cam 2.2.${BUILD_NUMBER}" --notes "$MSG" --latest
+            --title "REDSTONE Cam 2.3.${BUILD_NUMBER}" --notes "$MSG" --latest

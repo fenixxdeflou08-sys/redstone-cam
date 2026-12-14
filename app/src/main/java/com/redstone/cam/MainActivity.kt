@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var superResolver: SuperResolver
     private lateinit var processor: ZoomProcessor
-    private val detector = SubjectDetector()
+    private lateinit var detector: SubjectDetector
     private lateinit var stability: StabilityMonitor
     private lateinit var orientationListener: OrientationEventListener
 
@@ -171,6 +171,7 @@ class MainActivity : AppCompatActivity() {
         bindViews()
         superResolver = SuperResolver(this)
         processor = ZoomProcessor(this, superResolver)
+        detector = SubjectDetector(this)
         stability = StabilityMonitor(this)
         orientationListener = object : OrientationEventListener(this) {
             override fun onOrientationChanged(orientation: Int) {
@@ -183,6 +184,11 @@ class MainActivity : AppCompatActivity() {
         updateBtn.text = "Buscar actualización (tienes ${BuildConfig.VERSION_NAME})"
         updateBtn.setOnClickListener { updater.check(false) }
         updater.check(true)
+        if (!detector.available) {
+            swSubject.isChecked = false
+            swSubject.isEnabled = false
+            swSubject.text = "Reconocer (modelo no incluido)"
+        }
         if (!superResolver.available) {
             swAi.isChecked = false
             swAi.isEnabled = false
@@ -488,7 +494,8 @@ class MainActivity : AppCompatActivity() {
             target = boxes.maxByOrNull { b ->
                 val cx = b.rect.centerX() - 0.5f
                 val cy = b.rect.centerY() - 0.5f
-                b.rect.width() * b.rect.height() / (1f + 4f * (cx * cx + cy * cy))
+                val w = if (b.priority) 4f else 1f
+                w * b.rect.width() * b.rect.height() / (1f + 4f * (cx * cx + cy * cy))
             }
             subjectId = target?.id
         }

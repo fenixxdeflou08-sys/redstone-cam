@@ -12,7 +12,7 @@ android {
         minSdk = 30
         targetSdk = 34
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
-        versionName = "2.2." + ((project.findProperty("buildNumber") as String?) ?: "0")
+        versionName = "2.3." + ((project.findProperty("buildNumber") as String?) ?: "0")
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -66,5 +66,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("org.opencv:opencv:4.9.0")
     implementation("org.tensorflow:tensorflow-lite:2.14.0")
-    implementation("com.google.mlkit:object-detection:17.0.2")
+    implementation("com.google.mediapipe:tasks-vision:0.10.14")
 }

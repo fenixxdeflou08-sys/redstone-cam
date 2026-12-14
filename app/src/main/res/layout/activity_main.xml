@@ -74,8 +74,8 @@
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/swAi"
                         style="@style/RsSwitch"
-                        android:checked="true"
-                        android:text="Mejora IA" />
+                        android:checked="false"
+                        android:text="IA ESRGAN (experimental)" />
                 </LinearLayout>
 
                 <LinearLayout

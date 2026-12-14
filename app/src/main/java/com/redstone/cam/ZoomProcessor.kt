@@ -33,7 +33,7 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
     companion object {
         private const val MAX_SIDE = 4000.0
         private const val AI_MAX_PIXELS = 1_400_000L
-        private const val DENOISE_MAX_PIXELS = 3_500_000L
+        private const val DENOISE_MAX_PIXELS = 6_000_000L
         private const val ALIGN_SIDE = 900.0
     }
 
@@ -53,14 +53,17 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
 
     fun process(frames: List<Mat>, p: Params, progress: (String) -> Unit): Mat {
         lastUsed = 1
+        val k = if (frames.size >= 3 && p.digitalFactor >= 1.8f) 2 else 1
         val fused = if (frames.size > 1) {
-            progress("Alineando y fusionando ${frames.size} fotos…")
-            fuse(frames)
+            progress(if (k > 1) "Súper-resolución con ${frames.size} fotos…" else "Alineando y fusionando ${frames.size} fotos…")
+            fuse(frames, k)
         } else {
             frames[0].clone()
         }
+        val factor = p.digitalFactor / k
 
-        val inner = clampRect(p.inner, fused)
+        val r0 = p.inner
+        val inner = clampRect(Rect(r0.x * k, r0.y * k, r0.width * k, r0.height * k), fused)
         var img = Mat(fused, inner).clone()
         fused.release()
 
@@ -76,7 +79,7 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
 
         // 2) Nitidez suave solo en la luminancia y a resolución nativa (sin halos ni grano de color).
         var aiUsed = false
-        val willUseAi = p.digitalFactor > 1.01f && p.useAi && sr.available && img.total() <= AI_MAX_PIXELS
+        val willUseAi = factor > 1.01f && p.useAi && sr.available && img.total() <= AI_MAX_PIXELS
         if (p.sharpen > 0.01f && !willUseAi) {
             val s = sharpenLuma(img, p.sharpen * 0.8, 1.0)
             img.release()
@@ -84,9 +87,9 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
         }
 
         // 3) Escalado al zoom pedido (IA si se puede, si no bicúbico).
-        if (p.digitalFactor > 1.01f) {
-            var tw = img.cols() * p.digitalFactor.toDouble()
-            var th = img.rows() * p.digitalFactor.toDouble()
+        if (factor > 1.01f) {
+            var tw = img.cols() * factor.toDouble()
+            var th = img.rows() * factor.toDouble()
             val k = min(1.0, MAX_SIDE / max(tw, th))
             tw *= k
             th *= k
@@ -134,7 +137,12 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
 
     // ---------- Fusión multi-frame ----------
 
-    private fun fuse(frames: List<Mat>): Mat {
+    /**
+     * Alinea y promedia la ráfaga. Con k = 2 hace súper-resolución multi-foto:
+     * cada foto (movida unas fracciones de píxel por el pulso) se proyecta sobre
+     * una grilla del doble de resolución; al promediarlas aparece detalle real.
+     */
+    private fun fuse(frames: List<Mat>, k: Int): Mat {
         val first = frames[0]
         val s = min(1.0, ALIGN_SIDE / max(first.cols(), first.rows()).toDouble())
         val grays = frames.map { smallGray(it, s) }
@@ -145,24 +153,75 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
         val best = sharpness[refIdx]
 
         val ref = frames[refIdx]
-        val acc = Mat.zeros(ref.size(), CvType.CV_32FC3)
+        val outSize = Size(ref.cols() * k.toDouble(), ref.rows() * k.toDouble())
+        val refFullGray = if (k > 1) smallGray(ref, 1.0) else null
+        val acc = Mat.zeros(outSize, CvType.CV_32FC3)
         var count = 0
         for (i in frames.indices) {
             // Descarta fotos movidas (mucho menos nítidas que la mejor).
             if (i != refIdx && sharpness[i] < best * 0.55) continue
-            val aligned = if (i == refIdx) frames[i] else align(grays[refIdx], grays[i], frames[i], s)
-            if (aligned == null) continue
+            val warp = if (i == refIdx) Mat.eye(2, 3, CvType.CV_32F)
+            else estimate(grays[refIdx], grays[i], s, refFullGray, frames[i]) ?: continue
+            // Mapa inverso hacia la grilla k veces más grande: x_src = A·(x_dst/k) + t
+            val m = Mat(2, 3, CvType.CV_32F)
+            for (r in 0..1) {
+                m.put(r, 0, warp.get(r, 0)[0] / k)
+                m.put(r, 1, warp.get(r, 1)[0] / k)
+                m.put(r, 2, warp.get(r, 2)[0])
+            }
+            warp.release()
+            val aligned = Mat()
+            Imgproc.warpAffine(
+                frames[i], aligned, m, outSize,
+                (if (k > 1) Imgproc.INTER_CUBIC else Imgproc.INTER_LINEAR) + Imgproc.WARP_INVERSE_MAP,
+                Core.BORDER_REFLECT
+            )
+            m.release()
             Imgproc.accumulate(aligned, acc)
-            if (aligned !== frames[i]) aligned.release()
+            aligned.release()
             count++
         }
         lastUsed = max(1, count)
         grays.forEach { it.release() }
+        refFullGray?.release()
 
         val out = Mat()
         acc.convertTo(out, CvType.CV_8UC3, 1.0 / max(1, count))
         acc.release()
         return out
+    }
+
+    /** Alineación: primero gruesa (imagen reducida) y, para súper-resolución, fina a tamaño completo. */
+    private fun estimate(refSmall: Mat, small: Mat, s: Double, refFull: Mat?, full: Mat): Mat? {
+        val warp = Mat.eye(2, 3, CvType.CV_32F)
+        try {
+            val rho = Video.findTransformECC(
+                refSmall, small, warp, Video.MOTION_EUCLIDEAN,
+                TermCriteria(TermCriteria.COUNT + TermCriteria.EPS, 60, 1e-5), Mat(), 5
+            )
+            if (rho < 0.65) {
+                warp.release()
+                return null
+            }
+        } catch (e: Exception) {
+            warp.release()
+            return null
+        }
+        warp.put(0, 2, warp.get(0, 2)[0] / s)
+        warp.put(1, 2, warp.get(1, 2)[0] / s)
+        if (refFull != null && s < 0.999) {
+            val g = smallGray(full, 1.0)
+            try {
+                Video.findTransformECC(
+                    refFull, g, warp, Video.MOTION_EUCLIDEAN,
+                    TermCriteria(TermCriteria.COUNT + TermCriteria.EPS, 25, 1e-6), Mat(), 3
+                )
+            } catch (e: Exception) {
+                // Se queda con la alineación gruesa.
+            }
+            g.release()
+        }
+        return warp
     }
 
     private fun smallGray(m: Mat, s: Double): Mat {
@@ -186,36 +245,6 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
         mean.release()
         std.release()
         return sd * sd
-    }
-
-    private fun align(refGray: Mat, gray: Mat, full: Mat, s: Double): Mat? {
-        val warp = Mat.eye(2, 3, CvType.CV_32F)
-        try {
-            val rho = Video.findTransformECC(
-                refGray, gray, warp, Video.MOTION_EUCLIDEAN,
-                TermCriteria(TermCriteria.COUNT + TermCriteria.EPS, 60, 1e-5),
-                Mat(), 5
-            )
-            if (rho < 0.65) {
-                warp.release()
-                return null
-            }
-        } catch (e: Exception) {
-            warp.release()
-            return null
-        }
-        // La traslación se calculó en la imagen reducida: se lleva a tamaño completo.
-        val tx = warp.get(0, 2)[0] / s
-        val ty = warp.get(1, 2)[0] / s
-        warp.put(0, 2, tx)
-        warp.put(1, 2, ty)
-        val out = Mat()
-        Imgproc.warpAffine(
-            full, out, warp, full.size(),
-            Imgproc.INTER_LINEAR + Imgproc.WARP_INVERSE_MAP, Core.BORDER_REFLECT
-        )
-        warp.release()
-        return out
     }
 
     // ---------- Mejoras ----------

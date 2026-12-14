@@ -67,7 +67,7 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             val bt = h / 2f + (b.rect.bottom - 0.5f) * h * extraScale
             val selected = b.id != null && b.id == selectedId
             canvas.drawRoundRect(RectF(l, t, r, bt), 10f * density, 10f * density, if (selected) paintSel else paintBox)
-            val label = if (selected) "SUJETO" else b.label
+            val label = if (selected) "SUJETO · " + (b.label ?: "") else b.label
             if (label != null) canvas.drawText(label, l + 6f * density, t - 6f * density, paintText)
         }
         if (focusX >= 0f && focusY >= 0f) {
