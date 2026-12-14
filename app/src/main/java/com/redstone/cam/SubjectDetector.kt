@@ -50,7 +50,7 @@ class SubjectDetector {
                     Box(
                         RectF(b.left / w, b.top / h, b.right / w, b.bottom / h),
                         o.trackingId,
-                        o.labels.firstOrNull()?.text
+                        traducir(o.labels.firstOrNull()?.text)
                     )
                 }
                 done(boxes)
@@ -59,6 +59,17 @@ class SubjectDetector {
                 image.close()
                 busy = false
             }
+    }
+
+    /** Las categorías de ML Kit vienen en inglés. */
+    private fun traducir(label: String?): String? = when (label?.lowercase()) {
+        null, "" -> null
+        "fashion good" -> "Ropa / accesorio"
+        "home good" -> "Objeto del hogar"
+        "food" -> "Comida"
+        "place" -> "Lugar"
+        "plant" -> "Planta"
+        else -> label
     }
 
     fun close() {
