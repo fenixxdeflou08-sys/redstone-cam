@@ -836,7 +836,7 @@ class MainActivity : AppCompatActivity() {
         val factor = max(1f, z / captureRatio)
         val n = if (swFusion.isChecked) seekFrames.progress + 2 else 1
         val rotation = (sensorOrientation + deviceOrientation) % 360
-        val useAi = swAi.isChecked && superResolver.available
+        val useAi = false // ESRGAN desactivada: en pruebas reales empeoraba la foto
         val sharpen = seekSharp.progress / 100f
         val dehaze = swDehaze.isChecked
         val thresh = 0.05f / sqrt(max(1f, z / 10f))

@@ -62,4 +62,4 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk RedstoneCam-${BUILD_NUMBER}.apk
           gh release create "build-${BUILD_NUMBER}" RedstoneCam-${BUILD_NUMBER}.apk \
-            --title "REDSTONE Cam 2.4.${BUILD_NUMBER}" --notes "$MSG" --latest
+            --title "REDSTONE Cam 2.5.${BUILD_NUMBER}" --notes "$MSG" --latest

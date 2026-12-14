@@ -74,8 +74,9 @@
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/swAi"
                         style="@style/RsSwitch"
-                        android:checked="true"
-                        android:text="IA desde 50x" />
+                        android:checked="false"
+                        android:visibility="gone"
+                        android:text="IA ESRGAN" />
                 </LinearLayout>
 
                 <LinearLayout
