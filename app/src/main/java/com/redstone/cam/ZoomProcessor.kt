@@ -79,7 +79,7 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
 
         // 2) Nitidez suave solo en la luminancia y a resolución nativa (sin halos ni grano de color).
         var aiUsed = false
-        val willUseAi = factor > 1.01f && p.useAi && sr.available && img.total() <= AI_MAX_PIXELS
+        val willUseAi = p.digitalFactor >= 5f && factor > 1.01f && p.useAi && sr.available && img.total() <= AI_MAX_PIXELS
         if (p.sharpen > 0.01f && !willUseAi) {
             val s = sharpenLuma(img, p.sharpen * 0.8, 1.0)
             img.release()
@@ -106,10 +106,16 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
             img.release()
             img = up
         }
-        if (aiUsed && p.sharpen > 0.01f) {
-            val s = sharpenLuma(img, p.sharpen * 0.3, 1.2)
+        // Detalle final a la resolución de salida: contraste local suave + nitidez proporcional al zoom.
+        if (p.sharpen > 0.01f && factor > 1.01f) {
+            val sig = (0.8 + 0.35 * factor).coerceIn(1.0, 3.0)
+            val amt = (if (aiUsed) 0.4 else 1.0) * p.sharpen * 2.0
+            val s = sharpenLuma(img, amt, sig)
             img.release()
             img = s
+            val lc = localContrast(img, 1.4)
+            img.release()
+            img = lc
         }
 
         // 4) Contraluz: solo si el centro está claramente más oscuro que el resto.
@@ -159,7 +165,7 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
         var count = 0
         for (i in frames.indices) {
             // Descarta fotos movidas (mucho menos nítidas que la mejor).
-            if (i != refIdx && sharpness[i] < best * 0.55) continue
+            if (i != refIdx && sharpness[i] < best * 0.7) continue
             val warp = if (i == refIdx) Mat.eye(2, 3, CvType.CV_32F)
             else estimate(grays[refIdx], grays[i], s, refFullGray, frames[i]) ?: continue
             // Mapa inverso hacia la grilla k veces más grande: x_src = A·(x_dst/k) + t
@@ -277,6 +283,23 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
         val y2 = Mat()
         Core.addWeighted(ch[0], 1.0 + amount, blur, -amount, 0.0, y2)
         blur.release()
+        ch[0].release()
+        ch[0] = y2
+        Core.merge(ch, ycc)
+        ch.forEach { it.release() }
+        val out = Mat()
+        Imgproc.cvtColor(ycc, out, Imgproc.COLOR_YCrCb2BGR)
+        ycc.release()
+        return out
+    }
+
+    private fun localContrast(src: Mat, clip: Double): Mat {
+        val ycc = Mat()
+        Imgproc.cvtColor(src, ycc, Imgproc.COLOR_BGR2YCrCb)
+        val ch = ArrayList<Mat>()
+        Core.split(ycc, ch)
+        val y2 = Mat()
+        Imgproc.createCLAHE(clip, Size(8.0, 8.0)).apply(ch[0], y2)
         ch[0].release()
         ch[0] = y2
         Core.merge(ch, ycc)

@@ -13,6 +13,8 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.MeteringRectangle
 import android.media.ImageReader
 import android.os.Bundle
@@ -124,6 +126,10 @@ class MainActivity : AppCompatActivity() {
     private var nrBurst = CaptureRequest.NOISE_REDUCTION_MODE_FAST
     private var nrSingle = CaptureRequest.NOISE_REDUCTION_MODE_FAST
     private var edgeOffSupported = false
+    /** id de cada cámara física -> equivalente de zoom (1x, 3x, 10x…). */
+    private val lensZoom = HashMap<String, Float>()
+    @Volatile private var activeLens: String? = null
+    @Volatile private var burstLens: String? = null
 
     // ---------- Estado ----------
     @Volatile private var zoom = 1f
@@ -424,7 +430,7 @@ class MainActivity : AppCompatActivity() {
         zoom = z.coerceIn(zoomMin, MAX_ZOOM)
         extraScale = max(1f, zoom / previewRatio())
         applyViewTransform()
-        zoomLabel.text = fmtZoom(zoom) + if (zoom > TELE + 0.01f) "  ·  super zoom" else ""
+        updateZoomLabel()
         settingSeek = true
         zoomSeek.progress = zoomToProgress(zoom)
         settingSeek = false
@@ -575,6 +581,40 @@ class MainActivity : AppCompatActivity() {
     private fun pick43(sizes: Array<Size>, maxW: Int): Size? =
         sizes.filter { is43(it) && it.width <= maxW }.maxByOrNull { it.width }
 
+    /** Focal equivalente a 35 mm de una cámara. */
+    private fun equivFocal(c: CameraCharacteristics): Float {
+        val f = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: return 0f
+        val size = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return 0f
+        val diag = sqrt(size.width * size.width + size.height * size.height)
+        return if (diag > 0f) f * 43.27f / diag else 0f
+    }
+
+    private fun lensName(id: String?): String {
+        val z = id?.let { lensZoom[it] } ?: return "lente ?"
+        return when {
+            z < 0.8f -> "gran angular"
+            z < 1.6f -> "lente principal"
+            else -> "lente ${z.roundToInt()}x"
+        }
+    }
+
+    private val lensCallback = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            val id = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) ?: return
+            if (request.get(CaptureRequest.CONTROL_CAPTURE_INTENT) == CaptureRequest.CONTROL_CAPTURE_INTENT_STILL_CAPTURE) {
+                burstLens = id
+            } else if (id != activeLens) {
+                activeLens = id
+                runOnUiThread { updateZoomLabel() }
+            }
+        }
+    }
+
+    private fun updateZoomLabel() {
+        val lens = if (lensZoom.isEmpty()) "" else "  ·  " + lensName(activeLens)
+        zoomLabel.text = fmtZoom(zoom) + lens + if (zoom > TELE + 0.01f) "  ·  super zoom" else ""
+    }
+
     private fun readCharacteristics(c: CameraCharacteristics) {
         sensorOrientation = c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         activeArray = c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: Rect(0, 0, 4000, 3000)
@@ -582,6 +622,16 @@ class MainActivity : AppCompatActivity() {
         zoomRatioSupported = zr != null
         halMin = zr?.lower ?: 1f
         halMax = zr?.upper ?: 1f
+        lensZoom.clear()
+        try {
+            val mainEq = equivFocal(c)
+            for (pid in c.physicalCameraIds) {
+                val pc = cameraManager.getCameraCharacteristics(pid)
+                val eq = equivFocal(pc)
+                if (eq > 0f && mainEq > 0f) lensZoom[pid] = eq / mainEq
+            }
+        } catch (_: Exception) {
+        }
         val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
         manualSupported = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
         maxAeRegions = c.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
@@ -764,7 +814,7 @@ class MainActivity : AppCompatActivity() {
                 b.addTarget(ar.surface)
                 b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                 applySettings(b, previewRatio())
-                s.setRepeatingRequest(b.build(), null, h)
+                s.setRepeatingRequest(b.build(), lensCallback, h)
             } catch (_: Exception) {
             }
         }
@@ -859,7 +909,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 reqs.add(b.build())
             }
-            s.captureBurst(reqs, null, cameraHandler)
+            burstLens = null
+            s.captureBurst(reqs, lensCallback, cameraHandler)
         } catch (e: Exception) {
             synchronized(burstLock) { burstCollecting = false }
             finishCapture("Error al capturar: ${e.message}")
@@ -921,7 +972,8 @@ class MainActivity : AppCompatActivity() {
             val h = result.rows()
             val uri = processor.save(result)
             result.release()
-            finishCapture(if (uri != null) "Guardada ✓ ${w}x$h · ${processor.lastUsed}/${frames.size} fotos fusionadas" else "No se pudo guardar")
+            val lens = if (lensZoom.isEmpty()) "" else " · " + lensName(burstLens)
+            finishCapture(if (uri != null) "Guardada ✓ ${w}x$h · ${processor.lastUsed}/${frames.size} fotos$lens" else "No se pudo guardar")
         } catch (e: Throwable) {
             frames.forEach { try { it.release() } catch (_: Throwable) {} }
             finishCapture("Error procesando: ${e.message}")
