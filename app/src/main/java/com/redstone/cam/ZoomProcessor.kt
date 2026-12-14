@@ -15,6 +15,7 @@ import org.opencv.core.Rect
 import org.opencv.core.Size
 import org.opencv.core.TermCriteria
 import org.opencv.imgproc.Imgproc
+import org.opencv.photo.Photo
 import org.opencv.video.Video
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -31,9 +32,15 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
 
     companion object {
         private const val MAX_SIDE = 4000.0
-        private const val AI_MAX_PIXELS = 700_000L
+        private const val AI_MAX_PIXELS = 1_400_000L
+        private const val DENOISE_MAX_PIXELS = 3_500_000L
         private const val ALIGN_SIDE = 900.0
     }
+
+    /** Cuántas fotos de la ráfaga se usaron en la última fusión. */
+    @Volatile
+    var lastUsed = 1
+        private set
 
     data class Params(
         val digitalFactor: Float,
@@ -45,6 +52,7 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
     )
 
     fun process(frames: List<Mat>, p: Params, progress: (String) -> Unit): Mat {
+        lastUsed = 1
         val fused = if (frames.size > 1) {
             progress("Alineando y fusionando ${frames.size} fotos…")
             fuse(frames)
@@ -53,45 +61,60 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
         }
 
         val inner = clampRect(p.inner, fused)
-        val base = Mat(fused, inner).clone()
+        var img = Mat(fused, inner).clone()
         fused.release()
 
-        var img = base
+        // 1) Limpieza de ruido suave, más fuerte si se pudieron fusionar pocas fotos.
+        if (img.total() <= DENOISE_MAX_PIXELS) {
+            progress("Limpiando ruido…")
+            val h = (7.0 / Math.sqrt(lastUsed.toDouble())).toFloat().coerceAtLeast(2.5f)
+            val d = Mat()
+            Photo.fastNlMeansDenoisingColored(img, d, h, h, 5, 15)
+            img.release()
+            img = d
+        }
+
+        // 2) Nitidez suave solo en la luminancia y a resolución nativa (sin halos ni grano de color).
         var aiUsed = false
+        val willUseAi = p.digitalFactor > 1.01f && p.useAi && sr.available && img.total() <= AI_MAX_PIXELS
+        if (p.sharpen > 0.01f && !willUseAi) {
+            val s = sharpenLuma(img, p.sharpen * 0.8, 1.0)
+            img.release()
+            img = s
+        }
+
+        // 3) Escalado al zoom pedido (IA si se puede, si no bicúbico).
         if (p.digitalFactor > 1.01f) {
-            var tw = base.cols() * p.digitalFactor.toDouble()
-            var th = base.rows() * p.digitalFactor.toDouble()
+            var tw = img.cols() * p.digitalFactor.toDouble()
+            var th = img.rows() * p.digitalFactor.toDouble()
             val k = min(1.0, MAX_SIDE / max(tw, th))
             tw *= k
             th *= k
-            var src = base
-            if (p.useAi && sr.available && base.total() <= AI_MAX_PIXELS) {
+            var src = img
+            if (willUseAi) {
                 progress("IA reconstruyendo detalle…")
-                src = sr.upscale(base) { pct -> progress("IA reconstruyendo detalle… $pct%") }
+                src = sr.upscale(img) { pct -> progress("IA reconstruyendo detalle… $pct%") }
                 aiUsed = true
             }
             val up = Mat()
             val interp = if (src.cols() < tw) Imgproc.INTER_CUBIC else Imgproc.INTER_AREA
             Imgproc.resize(src, up, Size(tw, th), 0.0, 0.0, interp)
-            if (src !== base) src.release()
-            base.release()
+            if (src !== img) src.release()
+            img.release()
             img = up
         }
+        if (aiUsed && p.sharpen > 0.01f) {
+            val s = sharpenLuma(img, p.sharpen * 0.3, 1.2)
+            img.release()
+            img = s
+        }
 
-        if (p.dehaze) {
+        // 4) Contraluz: solo si el centro está claramente más oscuro que el resto.
+        if (p.dehaze && isBacklit(img)) {
             progress("Corrigiendo contraluz…")
             val d = dehaze(img)
             img.release()
             img = d
-        }
-
-        if (p.sharpen > 0.01f) {
-            var amount = p.sharpen * 1.5
-            if (aiUsed) amount *= 0.4
-            val sigma = if (p.digitalFactor > 1.01f) 1.0 + min(2.5, p.digitalFactor * 0.15) else 1.0
-            val s = unsharp(img, amount, sigma)
-            img.release()
-            img = s
         }
 
         val rotCode = when (p.rotation) {
@@ -133,6 +156,7 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
             if (aligned !== frames[i]) aligned.release()
             count++
         }
+        lastUsed = max(1, count)
         grays.forEach { it.release() }
 
         val out = Mat()
@@ -172,7 +196,7 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
                 TermCriteria(TermCriteria.COUNT + TermCriteria.EPS, 60, 1e-5),
                 Mat(), 5
             )
-            if (rho < 0.80) {
+            if (rho < 0.65) {
                 warp.release()
                 return null
             }
@@ -201,7 +225,7 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
         Imgproc.cvtColor(src, lab, Imgproc.COLOR_BGR2Lab)
         val ch = ArrayList<Mat>()
         Core.split(lab, ch)
-        val clahe = Imgproc.createCLAHE(1.8, Size(8.0, 8.0))
+        val clahe = Imgproc.createCLAHE(1.3, Size(8.0, 8.0))
         val l2 = Mat()
         clahe.apply(ch[0], l2)
         ch[0].release()
@@ -214,13 +238,36 @@ class ZoomProcessor(private val context: Context, private val sr: SuperResolver)
         return out
     }
 
-    private fun unsharp(src: Mat, amount: Double, sigma: Double): Mat {
+    private fun sharpenLuma(src: Mat, amount: Double, sigma: Double): Mat {
+        val ycc = Mat()
+        Imgproc.cvtColor(src, ycc, Imgproc.COLOR_BGR2YCrCb)
+        val ch = ArrayList<Mat>()
+        Core.split(ycc, ch)
         val blur = Mat()
-        Imgproc.GaussianBlur(src, blur, Size(0.0, 0.0), sigma)
-        val out = Mat()
-        Core.addWeighted(src, 1.0 + amount, blur, -amount, 0.0, out)
+        Imgproc.GaussianBlur(ch[0], blur, Size(0.0, 0.0), sigma)
+        val y2 = Mat()
+        Core.addWeighted(ch[0], 1.0 + amount, blur, -amount, 0.0, y2)
         blur.release()
+        ch[0].release()
+        ch[0] = y2
+        Core.merge(ch, ycc)
+        ch.forEach { it.release() }
+        val out = Mat()
+        Imgproc.cvtColor(ycc, out, Imgproc.COLOR_YCrCb2BGR)
+        ycc.release()
         return out
+    }
+
+    private fun isBacklit(img: Mat): Boolean {
+        val g = Mat()
+        Imgproc.cvtColor(img, g, Imgproc.COLOR_BGR2GRAY)
+        val all = Core.mean(g).`val`[0]
+        val cw = g.cols() * 2 / 5
+        val ch = g.rows() * 2 / 5
+        val center = Mat(g, Rect((g.cols() - cw) / 2, (g.rows() - ch) / 2, cw, ch))
+        val c = Core.mean(center).`val`[0]
+        g.release()
+        return all > 60.0 && c < all * 0.7
     }
 
     private fun clampRect(r: Rect, m: Mat): Rect {

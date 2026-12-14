@@ -581,8 +581,8 @@ class MainActivity : AppCompatActivity() {
 
         val nr = c.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES) ?: IntArray(0)
         nrBurst = when {
-            nr.contains(CaptureRequest.NOISE_REDUCTION_MODE_MINIMAL) -> CaptureRequest.NOISE_REDUCTION_MODE_MINIMAL
             nr.contains(CaptureRequest.NOISE_REDUCTION_MODE_FAST) -> CaptureRequest.NOISE_REDUCTION_MODE_FAST
+            nr.contains(CaptureRequest.NOISE_REDUCTION_MODE_MINIMAL) -> CaptureRequest.NOISE_REDUCTION_MODE_MINIMAL
             else -> CaptureRequest.NOISE_REDUCTION_MODE_OFF
         }
         nrSingle = if (nr.contains(CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY))
@@ -907,7 +907,7 @@ class MainActivity : AppCompatActivity() {
             val h = result.rows()
             val uri = processor.save(result)
             result.release()
-            finishCapture(if (uri != null) "Guardada ✓ ${w}x$h · Imágenes/REDSTONE" else "No se pudo guardar")
+            finishCapture(if (uri != null) "Guardada ✓ ${w}x$h · ${processor.lastUsed}/${frames.size} fotos fusionadas" else "No se pudo guardar")
         } catch (e: Throwable) {
             frames.forEach { try { it.release() } catch (_: Throwable) {} }
             finishCapture("Error procesando: ${e.message}")

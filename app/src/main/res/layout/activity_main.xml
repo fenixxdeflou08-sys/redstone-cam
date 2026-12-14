@@ -93,7 +93,7 @@
                         android:id="@+id/swDehaze"
                         style="@style/RsSwitch"
                         android:checked="true"
-                        android:text="Anti contraluz" />
+                        android:text="Contraluz (auto)" />
                 </LinearLayout>
 
                 <androidx.appcompat.widget.SwitchCompat
@@ -109,8 +109,8 @@
                 </LinearLayout>
 
                 <LinearLayout style="@style/RsRow">
-                    <TextView android:id="@+id/lblSharp" style="@style/RsLabel" android:text="Nitidez: 40" />
-                    <SeekBar android:id="@+id/seekSharp" style="@style/RsSeek" android:max="100" android:progress="40" />
+                    <TextView android:id="@+id/lblSharp" style="@style/RsLabel" android:text="Nitidez: 25" />
+                    <SeekBar android:id="@+id/seekSharp" style="@style/RsSeek" android:max="100" android:progress="25" />
                 </LinearLayout>
 
                 <LinearLayout
