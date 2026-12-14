@@ -1,0 +1,43 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # Modelo de IA (ESRGAN x4). Si la descarga falla, la APK igual se compila, pero sin IA.
+      - name: Descargar modelo IA
+        continue-on-error: true
+        run: |
+          mkdir -p app/src/main/assets /tmp/esrgan
+          if [ ! -f app/src/main/assets/esrgan.tflite ]; then
+            curl -fL --retry 3 -o /tmp/esrgan.tflite "https://tfhub.dev/captain-pool/lite-model/esrgan-tf2/1?lite-format=tflite" \
+              || ( curl -fL --retry 3 -o /tmp/esrgan.tar.gz "https://www.kaggle.com/api/v1/models/kaggle/esrgan-tf2/tfLite/esrgan-tf2/1/download" \
+                   && tar -xzf /tmp/esrgan.tar.gz -C /tmp/esrgan \
+                   && cp "$(find /tmp/esrgan -name '*.tflite' | head -n1)" /tmp/esrgan.tflite )
+            cp /tmp/esrgan.tflite app/src/main/assets/esrgan.tflite
+          fi
+          ls -la app/src/main/assets
+
+      - name: Compilar
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REDSTONE-Cam-APK
+          path: app/build/outputs/apk/debug/*.apk

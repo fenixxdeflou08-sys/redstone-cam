@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <com.redstone.cam.AspectFrameLayout
+        android:id="@+id/previewContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal">
+
+        <TextureView
+            android:id="@+id/preview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <com.redstone.cam.OverlayView
+            android:id="@+id/overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="36dp"
+            android:background="#99000000"
+            android:paddingStart="12dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp"
+            android:text="REDSTONE Cam"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
+    </com.redstone.cam.AspectFrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="#CC000000"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="16dp">
+
+        <!-- Panel de ajustes (oculto por defecto) -->
+        <ScrollView
+            android:id="@+id/panel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxHeight="360dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/swFusion"
+                        style="@style/RsSwitch"
+                        android:checked="true"
+                        android:text="Fusión multi-foto" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/swAi"
+                        style="@style/RsSwitch"
+                        android:checked="true"
+                        android:text="Mejora IA" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/swSubject"
+                        style="@style/RsSwitch"
+                        android:checked="true"
+                        android:text="Reconocer sujeto" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/swDehaze"
+                        style="@style/RsSwitch"
+                        android:checked="true"
+                        android:text="Anti contraluz" />
+                </LinearLayout>
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/swPro"
+                    style="@style/RsSwitch"
+                    android:text="Modo Pro (ISO / obturador)" />
+
+                <LinearLayout
+                    android:id="@+id/rowFrames"
+                    style="@style/RsRow">
+                    <TextView android:id="@+id/lblFrames" style="@style/RsLabel" android:text="Fotos: 6" />
+                    <SeekBar android:id="@+id/seekFrames" style="@style/RsSeek" android:max="6" android:progress="4" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/RsRow">
+                    <TextView android:id="@+id/lblSharp" style="@style/RsLabel" android:text="Nitidez: 40" />
+                    <SeekBar android:id="@+id/seekSharp" style="@style/RsSeek" android:max="100" android:progress="40" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/rowEv"
+                    style="@style/RsRow">
+                    <TextView android:id="@+id/lblEv" style="@style/RsLabel" android:text="EV: 0" />
+                    <SeekBar android:id="@+id/seekEv" style="@style/RsSeek" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/rowIso"
+                    style="@style/RsRow"
+                    android:visibility="gone">
+                    <TextView android:id="@+id/lblIso" style="@style/RsLabel" android:text="ISO" />
+                    <SeekBar android:id="@+id/seekIso" style="@style/RsSeek" android:max="100" android:progress="40" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/rowShutter"
+                    style="@style/RsRow"
+                    android:visibility="gone">
+                    <TextView android:id="@+id/lblShutter" style="@style/RsLabel" android:text="Obturador" />
+                    <SeekBar android:id="@+id/seekShutter" style="@style/RsSeek" android:max="100" android:progress="40" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <TextView
+            android:id="@+id/zoomLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="1x"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <SeekBar
+            android:id="@+id/zoomSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="1000" />
+
+        <LinearLayout
+            android:id="@+id/chipRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/settingsBtn"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Ajustes"
+                android:textAllCaps="false" />
+
+            <View
+                android:id="@+id/shutter"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@drawable/shutter_bg"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="REDSTONE"
+                android:textColor="#E53935"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
